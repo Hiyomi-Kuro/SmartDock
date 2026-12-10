@@ -336,4 +336,13 @@
     <string name="donate_message">If you find this project useful or it has helped you in any way, consider showing your appreciation and supporting its ongoing development.</string>
     <string name="dock_elements_portrait">Dock elements(portrait)</string>
     <string name="dock_elements_landscape">Dock elements(landscape)</string>
+
+    <!-- Liquid Glass -->
+    <string name="liquid_glass">Liquid Glass</string>
+    <string name="liquid_glass_enabled_title">Glass material</string>
+    <string name="liquid_glass_enabled_summary">Layered translucent glass with edge highlights on the dock, menus and panels</string>
+    <string name="liquid_glass_blur_radius_title">Background blur strength (dp)</string>
+    <string name="liquid_glass_tint_alpha_title">Glass tint opacity</string>
+    <string name="liquid_glass_cross_window_blur_title">Real blur behind overlays (experimental)</string>
+    <string name="liquid_glass_cross_window_blur_summary">Android 12+: ask the system to blur what is behind the dock and panels. Off by default because support varies by device; dialogs use it automatically.</string>
 </resources>

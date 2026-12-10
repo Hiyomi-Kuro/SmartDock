@@ -50,4 +50,31 @@
             android:key="tint_indicators"
             android:title="@string/tint_indicators_title" />
     </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/liquid_glass">
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="liquid_glass_enabled"
+            android:summary="@string/liquid_glass_enabled_summary"
+            android:title="@string/liquid_glass_enabled_title" />
+
+        <cu.axel.smartdock.preferences.SliderPreference
+            android:defaultValue="20"
+            android:dependency="liquid_glass_enabled"
+            android:key="liquid_glass_blur_radius_dp"
+            android:title="@string/liquid_glass_blur_radius_title" />
+
+        <cu.axel.smartdock.preferences.SliderPreference
+            android:defaultValue="160"
+            android:dependency="liquid_glass_enabled"
+            android:key="liquid_glass_tint_alpha"
+            android:title="@string/liquid_glass_tint_alpha_title" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:dependency="liquid_glass_enabled"
+            android:key="liquid_glass_cross_window_blur"
+            android:summary="@string/liquid_glass_cross_window_blur_summary"
+            android:title="@string/liquid_glass_cross_window_blur_title" />
+    </PreferenceCategory>
 </PreferenceScreen>

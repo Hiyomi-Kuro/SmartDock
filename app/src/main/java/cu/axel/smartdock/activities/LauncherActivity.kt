@@ -33,6 +33,9 @@ import cu.axel.smartdock.adapters.AppActionsAdapter
 import cu.axel.smartdock.adapters.AppAdapter
 import cu.axel.smartdock.adapters.AppAdapter.OnAppClickListener
 import cu.axel.smartdock.adapters.AppShortcutAdapter
+import cu.axel.smartdock.glass.GlassStyle
+import cu.axel.smartdock.glass.GlassSurfaceDrawable
+import cu.axel.smartdock.glass.GlassThemeManager
 import cu.axel.smartdock.models.Action
 import cu.axel.smartdock.models.App
 import cu.axel.smartdock.services.ACTION_LAUNCH_APP
@@ -77,9 +80,10 @@ open class LauncherActivity : AppCompatActivity(), OnAppClickListener,
         backgroundLayout.setOnLongClickListener {
             val view = LayoutInflater.from(this).inflate(R.layout.task_list, null)
             val layoutParams = Utils.makeWindowParams(-2, -2, this)
+            applyGlassPanel(view, 20f, R.drawable.round_rect)
             ColorUtils.applyMainColor(this, sharedPreferences, view)
             layoutParams.gravity = Gravity.TOP or Gravity.START
-            layoutParams.flags = (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            layoutParams.flags = layoutParams.flags or (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
             layoutParams.x = x.toInt()
             layoutParams.y = y.toInt()
@@ -149,6 +153,14 @@ open class LauncherActivity : AppCompatActivity(), OnAppClickListener,
         )
     }
 
+    private fun applyGlassPanel(view: View, radiusDp: Float, fallbackRes: Int) {
+        if (!GlassThemeManager.applyToView(
+                this, sharedPreferences, view, GlassStyle.REGULAR, radiusDp
+            )
+        )
+            view.setBackgroundResource(fallbackRes)
+    }
+
     override fun onResume() {
         super.onResume()
         sendBroadcast(
@@ -164,6 +176,17 @@ open class LauncherActivity : AppCompatActivity(), OnAppClickListener,
 
         if (sharedPreferences.getBoolean("show_notes", false)) {
             notesEt.visibility = View.VISIBLE
+            // Clear glass over the wallpaper, with a warm paper tint so the
+            // dark note text stays readable. The XML drawable is the fallback.
+            if (GlassThemeManager.applyToView(
+                    this, sharedPreferences, notesEt, GlassStyle.CLEAR, 18f
+                )
+            ) {
+                (notesEt.background as? GlassSurfaceDrawable)?.let {
+                    it.setTintColor(0xFFFBF3D5.toInt())
+                    it.alpha = 225
+                }
+            }
             loadNotes()
         } else
             notesEt.visibility = View.GONE
@@ -233,10 +256,11 @@ open class LauncherActivity : AppCompatActivity(), OnAppClickListener,
         val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val view = LayoutInflater.from(this).inflate(R.layout.task_list, null)
         val layoutParams = Utils.makeWindowParams(-2, -2, this)
+        applyGlassPanel(view, 20f, R.drawable.round_rect)
         ColorUtils.applyMainColor(this, sharedPreferences, view)
         layoutParams.gravity = Gravity.TOP or Gravity.START
         layoutParams.flags =
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         val location = IntArray(2)
         anchor.getLocationOnScreen(location)
         layoutParams.x = location[0]

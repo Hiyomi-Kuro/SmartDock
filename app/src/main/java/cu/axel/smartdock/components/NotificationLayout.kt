@@ -24,6 +24,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.edit
 import cu.axel.smartdock.R
+import cu.axel.smartdock.glass.GlassStyle
+import cu.axel.smartdock.glass.GlassThemeManager
 import cu.axel.smartdock.utils.AppUtils
 import cu.axel.smartdock.utils.ColorUtils
 import cu.axel.smartdock.utils.DeviceUtils
@@ -215,7 +217,7 @@ class NotificationLayout(
         actionsHeight = Utils.dpToPx(context, 20)
         val margins = Utils.dpToPx(context, 2)
         notificationLayoutParams.x = margins
-        notificationLayoutParams.y = margins + dockHeight
+        notificationLayoutParams.y = margins + dockHeight + Utils.dpToPx(context, 10)
         notificationLayoutParams.gravity = Gravity.BOTTOM or if (sharedPreferences.getInt(
                 "dock_layout",
                 -1
@@ -227,7 +229,11 @@ class NotificationLayout(
         ) as LinearLayout
         val padding = Utils.dpToPx(context, 10)
         notificationLayout.setPadding(padding, padding, padding, padding)
-        notificationLayout.setBackgroundResource(R.drawable.round_square)
+        if (!GlassThemeManager.applyToView(
+                context, sharedPreferences, notificationLayout, GlassStyle.POPUP, 18f
+            )
+        )
+            notificationLayout.setBackgroundResource(R.drawable.round_square)
         notificationLayout.visibility = View.GONE
         notificationTitleTv = notificationLayout.findViewById(R.id.notification_title_tv)
         notificationTextTv = notificationLayout.findViewById(R.id.notification_text_tv)

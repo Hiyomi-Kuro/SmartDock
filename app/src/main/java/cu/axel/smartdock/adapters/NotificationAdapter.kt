@@ -16,6 +16,8 @@ import android.widget.TextView
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import cu.axel.smartdock.R
+import cu.axel.smartdock.glass.GlassStyle
+import cu.axel.smartdock.glass.GlassThemeManager
 import cu.axel.smartdock.utils.AppUtils
 import cu.axel.smartdock.utils.ColorUtils
 import cu.axel.smartdock.utils.Utils
@@ -39,6 +41,15 @@ class NotificationAdapter(
         val itemLayoutView = LayoutInflater.from(parent.context).inflate(
             R.layout.notification_entry, parent, false
         )
+        // Secondary glass nested inside the quick settings panel.
+        GlassThemeManager.applyToView(
+            parent.context, sharedPreferences, itemLayoutView, GlassStyle.SECONDARY, 16f
+        )
+        (itemLayoutView.layoutParams as? RecyclerView.LayoutParams)?.let {
+            val margin = (2 * parent.context.resources.displayMetrics.density).toInt()
+            it.setMargins(0, margin, 0, margin)
+            itemLayoutView.layoutParams = it
+        }
         return ViewHolder(itemLayoutView)
     }
 

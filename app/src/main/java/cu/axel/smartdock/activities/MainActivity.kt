@@ -49,6 +49,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        findViewById<android.view.View>(R.id.settings_container)
+            .setBackgroundResource(R.drawable.settings_background)
         sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this)
         var launchCount = sharedPreferences.getInt("launch_count", 0)
         if (launchCount != -1 && launchCount < 5)

@@ -36,7 +36,7 @@
             android:layout_width="230dp"
             android:layout_height="260dp"
             android:layout_margin="10dp"
-            android:background="@drawable/notes_background"
+            android:background="@drawable/notes_glass_background"
             android:ems="10"
             android:gravity="start"
             android:inputType="textMultiLine"

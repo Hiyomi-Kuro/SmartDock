@@ -14,6 +14,7 @@ import android.view.View
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.DynamicColors
 import cu.axel.smartdock.R
+import cu.axel.smartdock.glass.GlassThemeManager
 import kotlin.math.roundToInt
 import androidx.core.graphics.toColorInt
 import androidx.core.graphics.get
@@ -150,12 +151,15 @@ object ColorUtils {
     }
 
     fun applyMainColor(context: Context, sp: SharedPreferences, view: View) {
+        // Liquid Glass surfaces manage their own tint/opacity.
+        if (GlassThemeManager.applyMainColor(context, sp, view)) return
         val colors = getMainColors(sp, context)
         applyColor(view, colors[0])
         view.background.alpha = colors[1]
     }
 
     fun applySecondaryColor(context: Context, sp: SharedPreferences, view: View) {
+        if (GlassThemeManager.applySecondaryColor(context, sp, view)) return
         val colors = getMainColors(sp, context)
         applyColor(view, colors[2])
         val alpha = colors[3]
@@ -163,6 +167,7 @@ object ColorUtils {
     }
 
     fun applySecondaryColor(context: Context, sp: SharedPreferences, materialButton: MaterialButton) {
+        if (GlassThemeManager.applySecondaryColor(context, sp, materialButton)) return
         val colors = getMainColors(sp, context)
         materialButton.setBackgroundColor(colors[2])
         val alpha = colors[3]

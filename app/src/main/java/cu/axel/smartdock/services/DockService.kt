@@ -106,6 +106,12 @@ import cu.axel.smartdock.db.DBHelper
 import cu.axel.smartdock.dialogs.DockDialog
 import cu.axel.smartdock.dialogs.DockLayoutDialog
 import cu.axel.smartdock.dialogs.NotificationPermissionDialog
+import cu.axel.smartdock.glass.GlassMotion
+import cu.axel.smartdock.glass.GlassPreferences
+import cu.axel.smartdock.glass.GlassRole
+import cu.axel.smartdock.glass.GlassStyle
+import cu.axel.smartdock.glass.GlassThemeManager
+import cu.axel.smartdock.glass.GlassWindowBlurController
 import cu.axel.smartdock.models.Action
 import cu.axel.smartdock.models.App
 import cu.axel.smartdock.models.AppTask
@@ -216,6 +222,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     private lateinit var connectivityManager: ConnectivityManager
     private var notificationLayout: NotificationLayout? = null
     private lateinit var statusArea: LinearLayout
+    private lateinit var glassBlurController: GlassWindowBlurController
     override fun onCreate() {
         super.onCreate()
         db = DBHelper(this)
@@ -229,6 +236,11 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         launcherApps = getSystemService(LAUNCHER_APPS_SERVICE) as LauncherApps
         dockHandler = Handler(Looper.getMainLooper())
+        glassBlurController = GlassWindowBlurController(this)
+        glassBlurController.onCrossWindowBlurChanged = {
+            dockHandler.post { updateDockWindowBlur() }
+        }
+        glassBlurController.start()
         if (sharedPreferences.getString("icon_pack", "")!!.isNotEmpty()) {
             iconPackUtils = IconPackUtils(this)
         }
@@ -464,11 +476,12 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         } else if (tasks.size > 1) {
             val view = LayoutInflater.from(context).inflate(R.layout.task_list, null)
             val layoutParams = Utils.makeWindowParams(-2, -2, context, preferSecondaryDisplay)
+            applyGlassPanel(view, GlassStyle.REGULAR, 20f, R.drawable.round_rect)
             ColorUtils.applyMainColor(context, sharedPreferences, view)
             layoutParams.gravity = Gravity.BOTTOM or Gravity.START
-            layoutParams.flags = (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            layoutParams.flags = layoutParams.flags or (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
-            layoutParams.y = Utils.dpToPx(context, 2) + dockHeight
+            layoutParams.y = getDockTopOffset() + Utils.dpToPx(context, 2)
             val location = IntArray(2)
             anchor.getLocationOnScreen(location)
             layoutParams.x = location[0]
@@ -540,10 +553,11 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     }
 
     private fun showToast(app: String, text: String) {
-        val layoutParams = Utils.makeWindowParams(-2, -2, context, preferSecondaryDisplay)
+        val layoutParams = Utils.makeWindowParams(-2, -2, context, preferSecondaryDisplay, blur = false)
         layoutParams.gravity = Gravity.BOTTOM or Gravity.CENTER
-        layoutParams.y = dock!!.measuredHeight + Utils.dpToPx(context, 4)
+        layoutParams.y = getDockTopOffset() + Utils.dpToPx(context, 4)
         val toast = LayoutInflater.from(context).inflate(R.layout.toast, null)
+        applyGlassPanel(toast, GlassStyle.REGULAR, 20f, R.drawable.round_rect)
         ColorUtils.applyMainColor(context, sharedPreferences, toast)
         val textTv = toast.findViewById<TextView>(R.id.toast_tv)
         val iconIv = toast.findViewById<ImageView>(R.id.toast_iv)
@@ -822,6 +836,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                         } else {
                             dock!!.visibility = View.GONE
                             dockHandle!!.visibility = View.VISIBLE
+                            updateDockWindowBlur()
                         }
                         if (sharedPreferences.getBoolean("first_hide", true))
                             showFirstDockHideDialog(activationMethod)
@@ -928,24 +943,33 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             showAppMenu()
     }
 
+    /**
+     * Distance from the bottom of the screen to the top edge of the dock.
+     * The dock window is offset 10 dp from the bottom
+     * (`dockLayoutParams.y`), so every panel anchored above it must include
+     * that offset or it will overlap the dock.
+     */
+    private fun getDockTopOffset(): Int =
+        dockHeight + Utils.dpToPx(context, 10)
+
     fun showAppMenu() {
         val layoutParams: WindowManager.LayoutParams?
         val displayId =
             if (preferSecondaryDisplay) DeviceUtils.getSecondaryDisplay(context).displayId else Display.DEFAULT_DISPLAY
-        val deviceWidth = DeviceUtils.getDisplayBounds(context, displayId).width()
         val deviceHeight = DeviceUtils.getDisplayBounds(context, displayId).height()
         val margins = Utils.dpToPx(context, 2)
         val statusBarHeight = DeviceUtils.getStatusBarHeight(context)
-        val usableHeight = deviceHeight - dockHeight - statusBarHeight - margins
+        val dockTop = getDockTopOffset()
+        val usableHeight = deviceHeight - dockTop - statusBarHeight - margins
         if (sharedPreferences.getBoolean("app_menu_fullscreen", false)) {
             layoutParams =
                 Utils.makeWindowParams(
                     -1,
-                    usableHeight + margins,
+                    usableHeight,
                     context,
                     preferSecondaryDisplay
                 )
-            layoutParams.y = dockHeight
+            layoutParams.y = dockTop + margins
             if (sharedPreferences.getInt("dock_layout", -1) != 0) {
                 val padding = Utils.dpToPx(context, 24)
                 appMenu!!.setPadding(padding, padding, padding, padding)
@@ -957,7 +981,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                 appsGv.layoutManager = GridLayoutManager(context, 5)
                 favoritesGv.layoutManager = GridLayoutManager(context, 5)
             }
-            appMenu!!.setBackgroundResource(R.drawable.rect)
+            applyGlassPanel(appMenu!!, GlassStyle.REGULAR, 0f, R.drawable.rect)
         } else {
             val width = Utils.dpToPx(
                 context,
@@ -968,11 +992,12 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
                 sharedPreferences.getString("app_menu_height", "540")!!.toInt()
             )
             layoutParams = Utils.makeWindowParams(
-                width.coerceAtMost(deviceWidth - margins * 2), height.coerceAtMost(usableHeight),
+                width.coerceAtMost(getDockWidth()), height.coerceAtMost(usableHeight),
                 context, preferSecondaryDisplay
             )
-            layoutParams.x = margins
-            layoutParams.y = margins + dockHeight
+            // Align with the dock: same 8 dp side margin used by getDockWidth().
+            layoutParams.x = Utils.dpToPx(context, 8)
+            layoutParams.y = dockTop + margins
             appsGv.layoutManager = GridLayoutManager(
                 context,
                 sharedPreferences.getString("num_columns", "5")!!.toInt()
@@ -985,9 +1010,9 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             appMenu!!.setPadding(padding, padding, padding, padding)
             searchEntry.gravity = Gravity.START
             searchLayout.gravity = Gravity.START
-            appMenu!!.setBackgroundResource(R.drawable.round_rect)
+            applyGlassPanel(appMenu!!, GlassStyle.REGULAR, 20f, R.drawable.round_rect)
         }
-        layoutParams.flags = (WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        layoutParams.flags = layoutParams.flags or (WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
         val hAlign = if (sharedPreferences.getBoolean(
                 "center_app_menu",
@@ -995,6 +1020,8 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             )
         ) Gravity.CENTER_HORIZONTAL else Gravity.START
         layoutParams.gravity = Gravity.BOTTOM or hAlign
+        if (hAlign == Gravity.CENTER_HORIZONTAL)
+            layoutParams.x = 0
         ColorUtils.applyMainColor(context, sharedPreferences, appMenu!!)
         ColorUtils.applyColor(appsSeparator, getMainColors(sharedPreferences, this)[4])
 
@@ -1078,14 +1105,13 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     @SuppressLint("ClickableViewAccessibility")
     private fun showDockAppContextMenu(app: DockApp, anchor: View) {
         val view = LayoutInflater.from(context).inflate(R.layout.task_list, null)
-        ColorUtils.applyMainColor(context, sharedPreferences, view)
         val layoutParams = Utils.makeWindowParams(-2, -2, context, preferSecondaryDisplay)
-        view.setBackgroundResource(R.drawable.round_rect)
+        applyGlassPanel(view, GlassStyle.REGULAR, 20f, R.drawable.round_rect)
         ColorUtils.applyMainColor(context, sharedPreferences, view)
         layoutParams.gravity = Gravity.BOTTOM or Gravity.START
         layoutParams.flags =
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-        layoutParams.y = Utils.dpToPx(context, 2) + dockHeight
+            layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        layoutParams.y = getDockTopOffset() + Utils.dpToPx(context, 2)
         val location = IntArray(2)
         anchor.getLocationOnScreen(location)
         layoutParams.x = location[0]
@@ -1205,6 +1231,8 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         val container = android.widget.LinearLayout(this)
         container.orientation = android.widget.LinearLayout.HORIZONTAL
         container.setPadding(12, 8, 12, 8)
+        applyGlassPanel(container, GlassStyle.REGULAR, 16f, R.drawable.round_rect)
+        ColorUtils.applyMainColor(this, sharedPreferences, container)
 
         fun addControl(text: String, action: () -> Unit) {
             val button = android.widget.Button(this)
@@ -1248,10 +1276,11 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     private fun showAppContextMenu(app: App, anchor: View) {
         val view = LayoutInflater.from(context).inflate(R.layout.task_list, null)
         val layoutParams = Utils.makeWindowParams(-2, -2, context, preferSecondaryDisplay)
+        applyGlassPanel(view, GlassStyle.REGULAR, 20f, R.drawable.round_rect)
         ColorUtils.applyMainColor(context, sharedPreferences, view)
         layoutParams.gravity = Gravity.START or Gravity.TOP
         layoutParams.flags =
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         val location = IntArray(2)
         anchor.getLocationOnScreen(location)
         layoutParams.x = location[0]
@@ -1470,6 +1499,23 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             preferSecondaryDisplay = sharedPreferences.getBoolean("prefer_last_display", false)
             if (DeviceUtils.getDisplays(this).size > 1)
                 restartUI()
+        } else if (preference.startsWith("liquid_glass"))
+            updateGlassPreference(preference)
+    }
+
+    private fun updateGlassPreference(key: String) {
+        if (key == GlassPreferences.KEY_ENABLED) {
+            // Rebuild all overlay surfaces with the legacy or the glass material.
+            restartUI()
+            return
+        }
+        GlassThemeManager.refresh(this, sharedPreferences)
+        if (key == GlassPreferences.KEY_TINT_ALPHA) {
+            updateDockBackgroundColor()
+            applyTheme()
+        }
+        if (key == GlassPreferences.KEY_BLUR_RADIUS || key == GlassPreferences.KEY_CROSS_WINDOW_BLUR) {
+            updateDockWindowBlur()
         }
     }
 
@@ -1546,6 +1592,22 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             dockLayoutParams.x = 0
         }
         dockLayoutParams.y = Utils.dpToPx(context, 10)
+        GlassWindowBlurController.clearOverlayBlur(dockLayoutParams)
+        if (dockLayout.isVisible)
+            GlassWindowBlurController.applyOverlayBlur(this, dockLayoutParams)
+        windowManager.updateViewLayout(dockView, dockLayoutParams)
+    }
+
+    /**
+     * Keeps the optional cross-window blur in sync with dock visibility so a
+     * hidden dock never leaves a blurred strip on screen.
+     */
+    private fun updateDockWindowBlur() {
+        val dockView = dock ?: return
+        if (!::dockLayoutParams.isInitialized || !dockView.isAttachedToWindow) return
+        GlassWindowBlurController.clearOverlayBlur(dockLayoutParams)
+        if (dockLayout.isVisible)
+            GlassWindowBlurController.applyOverlayBlur(this, dockLayoutParams)
         windowManager.updateViewLayout(dockView, dockLayoutParams)
     }
 
@@ -1635,14 +1697,28 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     }
 
     private fun updateDockShape() {
-        dockLayout.setBackgroundResource(
-            if (sharedPreferences.getBoolean(
-                    "round_dock",
-                    true
-                )
-            ) R.drawable.round_rect else R.drawable.rect
+        val round = sharedPreferences.getBoolean("round_dock", true)
+        if (!GlassThemeManager.applyToView(
+                context, sharedPreferences, dockLayout,
+                GlassStyle.REGULAR, if (round) 20f else 0f, GlassRole.DOCK
+            )
         )
+            dockLayout.setBackgroundResource(
+                if (round) R.drawable.round_rect else R.drawable.rect
+            )
         updateDockBackgroundColor()
+    }
+
+    /**
+     * Installs the Liquid Glass material on a floating panel, keeping the
+     * original shape drawable as the fallback when glass is disabled.
+     */
+    private fun applyGlassPanel(view: View, style: GlassStyle, radiusDp: Float, fallbackRes: Int) {
+        if (!GlassThemeManager.applyToView(
+                context, sharedPreferences, view, style, radiusDp
+            )
+        )
+            view.setBackgroundResource(fallbackRes)
     }
 
     private fun updateNavigationBar() {
@@ -1755,13 +1831,14 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             preferSecondaryDisplay
         )
         layoutParams.flags =
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-        layoutParams.y = Utils.dpToPx(context, 2) + dockHeight
+            layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        layoutParams.y = getDockTopOffset() + Utils.dpToPx(context, 2)
         layoutParams.x = Utils.dpToPx(context, 2)
         layoutParams.gravity = Gravity.BOTTOM or Gravity.END
         quickSettingsPanel =
             LayoutInflater.from(ContextThemeWrapper(context, R.style.AppTheme_Dock))
                 .inflate(R.layout.quick_settings_panel, null) as LinearLayout
+        applyGlassPanel(quickSettingsPanel!!, GlassStyle.REGULAR, 20f, R.drawable.round_rect)
         quickSettingsPanel!!.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_OUTSIDE
                 && (event.y < quickSettingsPanel!!.measuredHeight || event.x < quickSettingsPanel!!.x)
@@ -1880,6 +1957,12 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
 
         notificationsLv = quickSettingsPanel!!.findViewById(R.id.notification_lv)
 
+        GlassThemeManager.applyToView(
+            context, sharedPreferences, wifiTile, GlassStyle.SECONDARY, 18f
+        )
+        GlassThemeManager.applyToView(
+            context, sharedPreferences, bluetoothTile, GlassStyle.SECONDARY, 18f
+        )
         ColorUtils.applySecondaryColor(context, sharedPreferences, wifiTile)
         ColorUtils.applySecondaryColor(context, sharedPreferences, bluetoothTile)
         ColorUtils.applySecondaryColor(context, sharedPreferences, brightnessButton)
@@ -1889,6 +1972,10 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         ColorUtils.applySecondaryColor(context, sharedPreferences, screencapBtn)
         ColorUtils.applySecondaryColor(context, sharedPreferences, screenshotBtn)
         ColorUtils.applySecondaryColor(context, sharedPreferences, settingsBtn)
+        listOf(
+            wifiTile, bluetoothTile, notificationsBtn, orientationBtn,
+            touchModeBtn, screenshotBtn, screencapBtn, settingsBtn
+        ).forEach { GlassMotion.attachPressFeedback(context, it) }
         touchModeBtn.setOnClickListener {
             hideQuickSettingsPanel()
             DockLayoutDialog(context, true)
@@ -1983,9 +2070,10 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         )
         layoutParams.gravity = Gravity.CENTER
         layoutParams.x = Utils.dpToPx(context, 10)
-        layoutParams.flags = (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        layoutParams.flags = layoutParams.flags or (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
         powerMenu = LayoutInflater.from(context).inflate(R.layout.power_menu, null) as LinearLayout
+        applyGlassPanel(powerMenu!!, GlassStyle.REGULAR, 20f, R.drawable.round_rect)
         powerMenu!!.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_OUTSIDE)
                 hidePowerMenu()
@@ -1996,6 +2084,9 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         val restartBtn = powerMenu!!.findViewById<ImageButton>(R.id.restart_btn)
         val softRestartBtn = powerMenu!!.findViewById<ImageButton>(R.id.soft_restart_btn)
         val lockBtn = powerMenu!!.findViewById<ImageButton>(R.id.lock_btn)
+        listOf(powerOffBtn, restartBtn, softRestartBtn, lockBtn).forEach {
+            GlassMotion.attachPressFeedback(context, it)
+        }
         ColorUtils.applySecondaryColor(context, sharedPreferences, powerOffBtn)
         ColorUtils.applySecondaryColor(context, sharedPreferences, restartBtn)
         ColorUtils.applySecondaryColor(context, sharedPreferences, softRestartBtn)
@@ -2149,6 +2240,8 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     override fun onDestroy() {
         //TODO: Unregister all receivers
         sharedPreferences.unregisterOnSharedPreferenceChangeListener(this)
+        if (::glassBlurController.isInitialized)
+            glassBlurController.stop()
         if (::batteryReceiver.isInitialized)
             unregisterReceiver(batteryReceiver)
         if (::soundEventsReceiver.isInitialized)
@@ -2218,6 +2311,9 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         notificationBtn = dock!!.findViewById(R.id.notifications_btn)
         pinBtn = dock!!.findViewById(R.id.pin_btn)
         statusArea = dock!!.findViewById(R.id.status_area)
+        GlassThemeManager.applyToView(
+            context, sharedPreferences, statusArea, GlassStyle.SECONDARY, 25f
+        )
         bluetoothBtn = dock!!.findViewById(R.id.bluetooth_btn)
         wifiBtn = dock!!.findViewById(R.id.wifi_btn)
         volumeBtn = dock!!.findViewById(R.id.volume_btn)
@@ -2329,7 +2425,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         //Dock handle
         handleLayoutParams = Utils.makeWindowParams(
             Utils.dpToPx(context, 22), -2, context,
-            preferSecondaryDisplay
+            preferSecondaryDisplay, blur = false
         )
         updateHandlePositionValues()
         windowManager.addView(dockHandle, handleLayoutParams)
@@ -2345,7 +2441,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         updateCorners()
         val cornersLayoutParams = Utils.makeWindowParams(
             Utils.dpToPx(context, 2), -2, context,
-            preferSecondaryDisplay
+            preferSecondaryDisplay, blur = false
         )
         cornersLayoutParams.gravity = Gravity.TOP or Gravity.END
         windowManager.addView(topRightCorner, cornersLayoutParams)
@@ -2358,6 +2454,9 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         appMenu = LayoutInflater.from(ContextThemeWrapper(context, R.style.AppTheme_Dock))
             .inflate(R.layout.apps_menu, null) as LinearLayout
         searchEntry = appMenu!!.findViewById(R.id.search_entry)
+        GlassThemeManager.applyToView(
+            context, sharedPreferences, searchEntry, GlassStyle.SECONDARY, 25f
+        )
         searchEt = appMenu!!.findViewById(R.id.menu_et)
         powerBtn = appMenu!!.findViewById(R.id.power_btn)
         appsGv = appMenu!!.findViewById(R.id.menu_applist_lv)
@@ -2375,6 +2474,7 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
             } else performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
             hideAppMenu()
         }
+        GlassMotion.attachPressFeedback(context, powerBtn)
         searchTv.setOnClickListener {
             try {
                 launchApp(
@@ -2524,15 +2624,15 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
     }
 
     private fun removeAllViews() {
-        try {
-            dock?.let { windowManager.removeViewImmediate(it) }
-            dockHandle?.let { windowManager.removeViewImmediate(it) }
-            appMenu?.let { windowManager.removeViewImmediate(it) }
-            topRightCorner?.let { windowManager.removeViewImmediate(it) }
-            bottomRightCorner?.let { windowManager.removeViewImmediate(it) }
-            notificationLayout?.let { windowManager.removeViewImmediate(it.notificationLayout) }
-        } catch (_: Exception) {
-        }
+        removeViewSafely(dock)
+        removeViewSafely(dockHandle)
+        removeViewSafely(appMenu)
+        removeViewSafely(topRightCorner)
+        removeViewSafely(bottomRightCorner)
+        removeViewSafely(notificationLayout?.notificationLayout)
+        removeViewSafely(quickSettingsPanel)
+        removeViewSafely(powerMenu)
+        removeViewSafely(freeformControlOverlay)
 
         dock = null
         dockHandle = null
@@ -2540,6 +2640,23 @@ class DockService : AccessibilityService(), OnSharedPreferenceChangeListener, On
         topRightCorner = null
         bottomRightCorner = null
         notificationLayout = null
+        quickSettingsPanel = null
+        powerMenu = null
+        freeformControlOverlay = null
+        appMenuVisible = false
+        powerMenuVisible = false
+        quickSettingsPanelVisible = false
+        notificationsLv = null
+        wifiButton = null
+        bluetoothButton = null
+    }
+
+    private fun removeViewSafely(view: View?) {
+        if (view == null) return
+        try {
+            windowManager.removeViewImmediate(view)
+        } catch (_: Exception) {
+        }
     }
 
     inner class HotCornersHoverListener(val key: String) : View.OnHoverListener {

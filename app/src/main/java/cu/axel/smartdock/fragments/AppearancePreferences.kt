@@ -3,6 +3,7 @@ package cu.axel.smartdock.fragments
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PorterDuff
+import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -25,6 +26,7 @@ import cu.axel.smartdock.utils.ColorUtils
 import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 import com.google.android.material.slider.LabelFormatter
+import cu.axel.smartdock.glass.GlassPreferences
 import cu.axel.smartdock.preferences.SliderPreference
 import cu.axel.smartdock.utils.DeviceUtils
 
@@ -65,10 +67,50 @@ class AppearancePreferences : PreferenceFragmentCompat() {
         findPreference<Preference>("tint_indicators")!!.isVisible =
             AppUtils.isSystemApp(requireContext(), requireContext().packageName) || DeviceUtils.hasShizukuPermission()
 
+        setupGlassSlider(
+            findPreference("liquid_glass_blur_radius_dp")!!,
+            GlassPreferences.MIN_BLUR_RADIUS.toFloat(),
+            GlassPreferences.MAX_BLUR_RADIUS.toFloat(),
+            GlassPreferences.DEFAULT_BLUR_RADIUS
+        )
+        setupGlassSlider(
+            findPreference("liquid_glass_tint_alpha")!!,
+            GlassPreferences.MIN_TINT_ALPHA.toFloat(),
+            GlassPreferences.MAX_TINT_ALPHA.toFloat(),
+            GlassPreferences.DEFAULT_TINT_ALPHA
+        )
+        findPreference<Preference>("liquid_glass_cross_window_blur")!!.isVisible =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
         findPreference<Preference>("dock_layout")!!.setOnPreferenceClickListener {
             DockLayoutDialog(requireContext())
             false
         }
+    }
+
+    private fun setupGlassSlider(
+        pref: SliderPreference,
+        from: Float,
+        to: Float,
+        defaultValue: Int
+    ) {
+        pref.setOnDialogShownListener(object : SliderPreference.OnDialogShownListener {
+            override fun onDialogShown() {
+                val slider = pref.slider
+                slider.isTickVisible = false
+                slider.labelBehavior = LabelFormatter.LABEL_GONE
+                slider.stepSize = 1f
+                slider.valueFrom = from
+                slider.valueTo = to
+                slider.value = pref.sharedPreferences!!
+                    .getInt(pref.key, defaultValue).toFloat().coerceIn(from, to)
+                slider.addOnChangeListener { _, value, _ ->
+                    pref.sharedPreferences!!.edit {
+                        putInt(pref.key, value.toInt())
+                    }
+                }
+            }
+        })
     }
 
     private fun showColorPickerDialog(context: Context) {

@@ -20,6 +20,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.preference.PreferenceManager
 import cu.axel.smartdock.R
+import cu.axel.smartdock.glass.GlassWindowBlurController
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileWriter
@@ -124,7 +125,8 @@ object Utils {
     fun makeWindowParams(
         width: Int, height: Int, context: Context,
         secondary: Boolean = false,
-        accessibilityWindow: Boolean = false
+        accessibilityWindow: Boolean = false,
+        blur: Boolean = true
     ): WindowManager.LayoutParams {
         val displayId =
             if (secondary) DeviceUtils.getSecondaryDisplay(context).displayId else Display.DEFAULT_DISPLAY
@@ -137,6 +139,9 @@ object Utils {
             if (accessibilityWindow) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         layoutParams.width = displayWidth.coerceAtMost(width)
         layoutParams.height = displayHeight.coerceAtMost(height)
+        // Opt-in cross-window blur; no-op on API < 31 or when the system
+        // reports that blur is unavailable.
+        GlassWindowBlurController.applyOverlayBlur(context, layoutParams, blur)
         return layoutParams
     }
 
