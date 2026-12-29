@@ -169,6 +169,8 @@ The debug APK is written to:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
+Debug builds are signed with the repository-tracked `keystore/debug.keystore` using the standard Android debug credentials, so local and CI builds share the same debug signature. This key is for debug builds only and is not a production signing key.
+
 `local.properties` must point to your Android SDK (`sdk.dir=...`).
 
 ## Keyboard shortcuts
