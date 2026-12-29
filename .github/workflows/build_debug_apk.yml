@@ -3,6 +3,9 @@ name: Build debug apk
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,3 +31,35 @@ jobs:
         name: apk-debug
         path: app/build/outputs/apk/debug/app-debug.apk
         if-no-files-found: error
+
+    - name: Resolve release tag
+      id: release
+      if: github.ref == 'refs/heads/main'
+      run: |
+        version="$(sed -n 's/^[[:space:]]*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -n 1)"
+        if [ -z "$version" ]; then
+          echo "无法从 app/build.gradle 读取版本号" >&2
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "tag=v${version}-debug" >> "$GITHUB_OUTPUT"
+
+    - name: Create or update GitHub Release
+      if: github.ref == 'refs/heads/main'
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ steps.release.outputs.tag }}
+        name: SmartDock ${{ steps.release.outputs.tag }}
+        target_commitish: ${{ github.sha }}
+        body: |
+          SmartDock Android debug build compiled by GitHub Actions.
+
+          - Version: `${{ steps.release.outputs.version }}`
+          - Commit: `${{ github.sha }}`
+          - Package: `com.kaori.smartdock`
+          - Signing: project `keystore/debug.keystore`
+        files: app/build/outputs/apk/debug/app-debug.apk
+        overwrite_files: true
+        fail_on_unmatched_files: true
+        draft: false
+        prerelease: true
